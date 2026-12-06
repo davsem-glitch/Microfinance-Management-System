@@ -5,6 +5,7 @@
   const modalEl = document.getElementById('appModal');
   const modal = () => bootstrap.Modal.getOrCreateInstance(modalEl);
   let charts = [];
+  const tableStates = new WeakMap();
   let currentRoute = 'dashboard';
   let appReady = false;
   let reportState = { type: 'all', start: '', end: '', status: '' };
@@ -39,18 +40,23 @@
       location.hash = '#dashboard';
       return;
     }
+    if (route !== currentRoute) document.getElementById('globalSearch').value = '';
     currentRoute = route;
     const title = pageMeta[route]?.[0] || 'Dashboard';
-    document.title = `${title} · Mekong Microfinance`;
+    const settings = MF.getData().settings || {};
+    document.title = `${title} · ${settings.institutionName || 'Microfinance'}`;
     document.getElementById('pageTitle').innerHTML = route === 'dashboard' ? `Good morning, ${esc(session.name.split(' ')[0])} <span class="wave">✦</span>` : title;
     document.getElementById('breadcrumbPage').textContent = title;
+    content.setAttribute('aria-busy', 'true');
     content.innerHTML = pageRenderer(route, id);
+    enhanceTables();
     syncShell(session);
     applyFilters();
     renderNotifications();
     if (route === 'dashboard') initDashboardCharts();
     if (route === 'reports') initReportCharts();
     if (route === 'receipt') document.querySelector('.receipt-paper')?.classList.add('printable');
+    content.setAttribute('aria-busy', 'false');
     content.focus({ preventScroll: true });
   }
   function pageRenderer(route, id) {
@@ -79,29 +85,42 @@
       link.classList.toggle('d-none', !MF.can(page, session));
     });
     const customersCount = MF.getData().customers.length;
-    const overdueCount = MF.getData().schedules.filter((x) => x.status === 'Overdue').length;
+    const data = MF.getData();
+    const overdueCount = data.schedules.filter((x) => x.status === 'Overdue').length;
+    const pendingCount = data.loans.filter((x) => ['Pending', 'Under Review'].includes(x.status)).length;
+    const settings = data.settings || {};
+    document.getElementById('brandName').textContent = settings.institutionName || 'Microfinance';
+    document.getElementById('currentBranchName').textContent = settings.branchName || 'Assigned branch';
+    document.getElementById('footerInstitution').textContent = settings.institutionName || 'Microfinance';
     document.getElementById('customerNavCount').textContent = String(customersCount).padStart(2, '0');
+    document.getElementById('customerNavCount').classList.toggle('d-none', !MF.can('customers', session));
+    document.getElementById('applicationNavCount').textContent = String(pendingCount);
+    document.getElementById('applicationNavCount').classList.toggle('d-none', !MF.can('applications', session) || pendingCount === 0);
     document.getElementById('overdueNavCount').textContent = overdueCount > 9 ? '9+' : String(overdueCount || '!');
+    document.getElementById('overdueNavCount').classList.toggle('d-none', !MF.can('overdue', session));
     document.getElementById('topUserName').textContent = session.name;
     document.getElementById('topUserRole').textContent = session.role;
     document.getElementById('menuUserName').textContent = session.name;
     document.getElementById('menuUserEmail').textContent = session.email;
+    document.getElementById('profileSettingsLink').classList.toggle('d-none', !MF.can('settings', session));
     document.getElementById('topAvatar').textContent = V.initials(session.name);
     document.getElementById('menuAvatar').textContent = V.initials(session.name);
     document.getElementById('footerYear').textContent = new Date().getFullYear();
+    const searchable = content.querySelector('.table-search, tbody tr[data-search]');
+    document.getElementById('globalSearchWrap').classList.toggle('search-unavailable', !searchable);
     const currentNav = document.querySelector(`.side-link[data-page="${currentRoute}"]`);
     if (!currentNav && currentRoute === 'customer-details') document.querySelector('[data-page="customers"]')?.classList.add('active');
   }
   function renderNotifications() {
     const d = MF.getData();
     if (!d.settings.notifications) { document.getElementById('notificationList').innerHTML = '<div class="empty-state">In-app notifications are muted in Settings.</div>'; document.querySelector('.notification-ping')?.classList.add('d-none'); return; }
-    document.querySelector('.notification-ping')?.classList.remove('d-none');
-    const overdue = d.schedules.filter((x) => x.status === 'Overdue').length;
-    const pending = d.loans.filter((x) => ['Pending', 'Under Review'].includes(x.status)).length;
+    const overdue = MF.can('overdue') ? d.schedules.filter((x) => x.status === 'Overdue').length : 0;
+    const pending = MF.can('applications') ? d.loans.filter((x) => ['Pending', 'Under Review'].includes(x.status)).length : 0;
     const list = [];
     if (pending) list.push(`<div class="notification-item"><span class="notification-icon info"><i class="bi bi-file-earmark-text"></i></span><div><strong>${pending} applications need review</strong><p>New and in-review loan requests are in your pipeline.</p></div></div>`);
     if (overdue) list.push(`<div class="notification-item"><span class="notification-icon warn"><i class="bi bi-exclamation-triangle"></i></span><div><strong>${overdue} overdue installments</strong><p>Follow up on late customer repayments.</p></div></div>`);
     if (!list.length) list.push(`<div class="empty-state">You're all caught up.</div>`);
+    document.querySelector('.notification-ping')?.classList.toggle('d-none', !pending && !overdue);
     document.getElementById('notificationList').innerHTML = list.join('');
   }
   function showToast(title, message, type = 'success') {
@@ -127,6 +146,17 @@
       showToast('Action failed', error.message || 'The server could not complete this request.', 'danger');
     }
   }
+  function runFormAction(form, action) {
+    const submit = document.querySelector(`[type="submit"][form="${form.id}"]`) || form.querySelector('[type="submit"]');
+    if (!submit) return runAction(action);
+    const label = submit.innerHTML;
+    submit.disabled = true;
+    submit.innerHTML = '<span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>Saving…';
+    runAction(action).finally(() => {
+      submit.disabled = false;
+      submit.innerHTML = label;
+    });
+  }
   function field(label, name, value = '', type = 'text', required = true, hint = '') {
     const val = value === undefined || value === null ? '' : value;
     return `<div class="mb-3"><label class="form-label" for="f-${name}">${label}</label><input class="form-control" id="f-${name}" name="${name}" type="${type}" ${type === 'number' ? 'step="any"' : ''} value="${esc(val)}" ${required ? 'required' : ''}>${hint ? `<div class="form-text">${hint}</div>` : ''}</div>`;
@@ -139,13 +169,13 @@
   }
   function modalFooter(submitLabel = 'Save changes') { return `<button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button type="submit" form="entityForm" class="btn btn-primary"><i class="bi bi-check2"></i>${submitLabel}</button>`; }
   function customerForm(id) {
-    if (!MF.can('customers')) { showToast('Permission required', 'Your role cannot manage customer profiles.', 'warning'); return; }
+    if (!MF.canPerform('manageCustomers')) { showToast('Permission required', 'Your role cannot manage customer profiles.', 'warning'); return; }
     const c = id ? MF.customer(id) : { name:'', gender:'Female', dob:'', phone:'', email:'', address:'', identity:'', occupation:'', status:'Active' };
     if (!c) return;
     openModal(id ? 'Edit customer profile' : 'Register new customer', `<form id="entityForm" data-form="customer" data-id="${id || ''}"><div class="alert-soft mb-3"><i class="bi bi-person-vcard"></i>Use fictional contact and identity information for this frontend demonstration.</div><div class="row g-3"><div class="col-md-6">${field('Full name','name',c.name)}</div><div class="col-md-6">${selectField('Gender','gender',['Female','Male','Other'].map(x=>({value:x,label:x})),c.gender)}</div><div class="col-md-6">${field('Date of birth','dob',c.dob,'date')}</div><div class="col-md-6">${field('Phone number','phone',c.phone,'tel')}</div><div class="col-md-6">${field('Email address','email',c.email,'email',false)}</div><div class="col-md-6">${field('Identity number','identity',c.identity)}</div><div class="col-md-6">${field('Occupation','occupation',c.occupation)}</div><div class="col-md-6">${selectField('Customer status','status',['Active','Inactive'].map(x=>({value:x,label:x})),c.status)}</div><div class="col-12">${field('Residential address','address',c.address)}</div></div></form>`, modalFooter(id ? 'Save customer' : 'Create customer'));
   }
   function applicationForm(customerId = '') {
-    if (!MF.can('applications')) { showToast('Permission required', 'Your role cannot create loan applications.', 'warning'); return; }
+    if (!MF.canPerform('createApplication')) { showToast('Permission required', 'Your role cannot create loan applications.', 'warning'); return; }
     if (!MF.getData().customers.length) { showToast('Add a customer first', 'A loan application must be linked to an existing customer.', 'warning'); return; }
     const customers = MF.getData().customers.filter((c) => c.status === 'Active');
     const options = customers.map((c)=>({value:c.id,label:`${c.name} · ${c.id}`}));
@@ -172,10 +202,10 @@
     if (!MF.canApprove()) { showToast('Permission required', 'Only Admin and Branch Manager roles can approve or reject loans.', 'warning'); return; }
     const c = MF.customer(l.customerId) || {};
     const calc = MF.calcLoan(l.amount,l.rate,l.term,l.frequency);
-    openModal(`Review application · ${l.id}`, `<div class="d-flex align-items-center gap-3 mb-3 p-3 rounded-3" style="background:#f7fafb"><span class="customer-avatar" style="width:42px;height:42px">${V.initials(c.name)}</span><div><strong class="d-block" style="font-size:12px">${esc(c.name || 'Customer')}</strong><small class="text-muted-custom">${esc(c.id || '')} · ${esc(c.phone || '')}</small></div>${V.badge(l.status)}</div><div class="row g-3 mb-3"><div class="col-6"><small class="text-muted-custom d-block" style="font-size:8px">REQUESTED PRINCIPAL</small><strong style="font-family:var(--display);font-size:18px">${MF.money(l.amount)}</strong></div><div class="col-6"><small class="text-muted-custom d-block" style="font-size:8px">ESTIMATED TOTAL</small><strong style="font-family:var(--display);font-size:18px">${MF.money(calc.total)}</strong></div><div class="col-4"><small class="text-muted-custom d-block" style="font-size:8px">INTEREST</small><strong style="font-size:10px">${l.rate}% p.a.</strong></div><div class="col-4"><small class="text-muted-custom d-block" style="font-size:8px">TERM</small><strong style="font-size:10px">${l.term} months</strong></div><div class="col-4"><small class="text-muted-custom d-block" style="font-size:8px">FREQUENCY</small><strong style="font-size:10px">${esc(l.frequency)}</strong></div></div><div class="alert-soft mb-3"><i class="bi bi-info-circle"></i>Review customer repayment capacity and supporting information before making a decision. Approval is a frontend simulation.</div><form id="reviewForm" data-form="review" data-id="${esc(l.id)}">${textareaField('Rejection reason (required only when rejecting)','reason','',false)}</form>`, `<button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button type="button" class="btn btn-outline-danger" data-action="reject-application" data-id="${esc(l.id)}"><i class="bi bi-x-lg"></i>Reject</button><button type="button" class="btn btn-primary" data-action="approve-application" data-id="${esc(l.id)}"><i class="bi bi-check2"></i>Approve application</button>`);
+    openModal(`Review application · ${l.id}`, `<div class="d-flex align-items-center gap-3 mb-3 p-3 rounded-3" style="background:#f7fafb"><span class="customer-avatar" style="width:42px;height:42px">${V.initials(c.name)}</span><div><strong class="d-block" style="font-size:12px">${esc(c.name || 'Customer')}</strong><small class="text-muted-custom">${esc(c.id || '')} · ${esc(c.phone || '')}</small></div>${V.badge(l.status)}</div><div class="row g-3 mb-3"><div class="col-6"><small class="text-muted-custom d-block" style="font-size:8px">REQUESTED PRINCIPAL</small><strong style="font-family:var(--display);font-size:18px">${MF.money(l.amount)}</strong></div><div class="col-6"><small class="text-muted-custom d-block" style="font-size:8px">ESTIMATED TOTAL</small><strong style="font-family:var(--display);font-size:18px">${MF.money(calc.total)}</strong></div><div class="col-4"><small class="text-muted-custom d-block" style="font-size:8px">INTEREST</small><strong style="font-size:10px">${l.rate}% p.a.</strong></div><div class="col-4"><small class="text-muted-custom d-block" style="font-size:8px">TERM</small><strong style="font-size:10px">${l.term} months</strong></div><div class="col-4"><small class="text-muted-custom d-block" style="font-size:8px">FREQUENCY</small><strong style="font-size:10px">${esc(l.frequency)}</strong></div></div><div class="alert-soft mb-3"><i class="bi bi-info-circle"></i>Review customer repayment capacity and supporting information before making a decision. The server validates and records the outcome.</div><form id="reviewForm" data-form="review" data-id="${esc(l.id)}">${textareaField('Rejection reason (required only when rejecting)','reason','',false)}</form>`, `<button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button type="button" class="btn btn-outline-danger" data-action="reject-application" data-id="${esc(l.id)}"><i class="bi bi-x-lg"></i>Reject</button><button type="button" class="btn btn-primary" data-action="approve-application" data-id="${esc(l.id)}"><i class="bi bi-check2"></i>Approve application</button>`);
   }
   function disbursementForm(id = '') {
-    if (!MF.canRecordFinance()) { showToast('Permission required', 'Only Finance Staff and Admin can record disbursements.', 'warning'); return; }
+    if (!MF.canPerform('recordDisbursement')) { showToast('Permission required', 'Only Finance Staff and Admin can record disbursements.', 'warning'); return; }
     const approved = MF.getData().loans.filter((l)=>l.status==='Approved');
     if (id && !approved.some((l)=>l.id===id)) { showToast('Not eligible', 'Only approved loans can be disbursed.', 'warning'); return; }
     if (!approved.length) { showToast('No approved loans', 'Approve a loan application before recording a disbursement.', 'warning'); return; }
@@ -189,9 +219,9 @@
     document.getElementById('disbursementPreview').innerHTML = l ? `<div class="d-flex justify-content-between"><span class="text-muted-custom">Customer</span><strong>${esc(MF.customer(l.customerId)?.name || '')}</strong></div><div class="d-flex justify-content-between mt-2"><span class="text-muted-custom">Approved amount</span><strong style="color:#159b8e">${MF.money(l.amount)}</strong></div><div class="d-flex justify-content-between mt-2"><span class="text-muted-custom">Expected installments</span><strong>${MF.calcLoan(l.amount,l.rate,l.term,l.frequency).periods}</strong></div>` : 'Select an approved loan.';
   }
   function paymentForm() {
-    if (!MF.canRecordFinance()) { showToast('Permission required', 'Only Finance Staff and Admin can record payments.', 'warning'); return; }
+    if (!MF.canPerform('recordPayment')) { showToast('Permission required', 'Only Finance Staff and Admin can record payments.', 'warning'); return; }
     const active = MF.getData().loans.filter((l)=>l.status==='Active' && Number(l.outstanding)>0);
-    if (!active.length) { showToast('No active balances', 'There are no active loans with an outstanding balance to receive payment.', 'warning'); return; }
+    if (!active.length) { showToast('No eligible loans', 'Payments require an active, disbursed loan with an outstanding balance. Approve and disburse a loan first.', 'warning'); return; }
     const opts = active.map((l)=>({value:l.id,label:`${l.id} · ${MF.customer(l.customerId)?.name || ''} · ${MF.money(l.outstanding)} outstanding`}));
     openModal('Record customer payment', `<form id="entityForm" data-form="payment"><div class="alert-soft mb-3"><i class="bi bi-receipt"></i>Payments are applied to the oldest unpaid installments first. The amount cannot exceed the current loan outstanding balance.</div>${selectField('Select loan','loanId',opts,opts[0].value)}<div class="row g-3"><div class="col-md-6">${field('Amount due (next unpaid installment)','amountDue','','text',false)}</div><div class="col-md-6">${field('Outstanding balance','outstanding','','text',false)}</div><div class="col-md-6">${field('Amount paid','amount','','number')}</div><div class="col-md-6">${field('Payment date','date',MF.todayISO(),'date')}</div><div class="col-md-6">${selectField('Payment method','method',['Cash','Mobile Money','Bank Transfer','Cheque'].map(x=>({value:x,label:x})),'Mobile Money')}</div><div class="col-md-6">${field('Transaction reference','reference',`PMT-${Date.now().toString().slice(-7)}`,'text',false)}</div><div class="col-12">${textareaField('Notes','notes','',false)}</div></div></form>`, modalFooter('Save payment'));
     updatePaymentPreview();
@@ -221,6 +251,7 @@
   }
 
   function followUpForm(loanId) {
+    if (!MF.canPerform('addFollowUp')) { showToast('Permission required', 'Your role cannot add collection follow-up notes.', 'warning'); return; }
     const l = MF.loan(loanId); if (!l) return;
     const c = MF.customer(l.customerId);
     openModal('Add collection follow-up note', `<div class="d-flex align-items-center gap-2 mb-3"><span class="customer-avatar">${V.initials(c?.name)}</span><div><strong style="font-size:11px">${esc(c?.name || '')}</strong><small class="d-block text-muted-custom" style="font-size:9px">${esc(loanId)}</small></div></div><form id="entityForm" data-form="followup" data-id="${esc(loanId)}">${textareaField('Follow-up note','note','',true)}<div class="form-text">Record the customer contact outcome, agreed next step or reminder.</div></form>`, modalFooter('Save follow-up'));
@@ -429,6 +460,7 @@
     render();
   }
   async function archiveCustomer(id) {
+    if (!MF.canPerform('manageCustomers')) { showToast('Permission required', 'Your role cannot archive customer profiles.', 'warning'); return; }
     const c = MF.customer(id); if (!c) return;
     await MFAPI.request(`/customers/${encodeURIComponent(id)}/status`, { method: 'PATCH', body: JSON.stringify({ status: 'inactive' }) });
     await MFAPI.refreshData();
@@ -445,8 +477,50 @@
     showToast('Account status updated', `${u.name} is now ${isActive ? 'active' : 'inactive'}.`);
     render();
   }
+  function enhanceTables() {
+    content.querySelectorAll('.table').forEach((table) => {
+      const body = table.tBodies[0];
+      if (!body) return;
+      const rows = [...body.rows].filter((row) => !row.querySelector('.table-empty'));
+      const state = { page: 0, pageSize: 10, sortIndex: -1, sortDirection: 1 };
+      tableStates.set(table, state);
+      [...table.tHead?.rows[0]?.cells || []].forEach((header, index) => {
+        if (!header.textContent.trim()) return;
+        header.dataset.sortIndex = String(index);
+        header.tabIndex = 0;
+        header.setAttribute('aria-label', `Sort by ${header.textContent.trim()}`);
+        header.setAttribute('aria-sort', 'none');
+        header.insertAdjacentHTML('beforeend', ' <i class="bi bi-arrow-down-up table-sort-icon" aria-hidden="true"></i>');
+      });
+      if (rows.length > state.pageSize) {
+        const pager = document.createElement('div');
+        pager.className = 'table-pagination';
+        pager.innerHTML = '<span class="table-page-info" aria-live="polite"></span><div class="table-page-actions"><button class="btn btn-light btn-sm" type="button" data-table-page="-1" aria-label="Previous page"><i class="bi bi-chevron-left"></i></button><button class="btn btn-light btn-sm" type="button" data-table-page="1" aria-label="Next page"><i class="bi bi-chevron-right"></i></button></div>';
+        table.closest('.table-wrap').insertAdjacentElement('afterend', pager);
+        state.pager = pager;
+      }
+    });
+  }
+  function renderTablePage(table) {
+    const state = tableStates.get(table);
+    if (!state) return;
+    const body = table.tBodies[0];
+    const rows = [...body.rows].filter((row) => !row.querySelector('.table-empty'));
+    const matching = rows.filter((row) => row.dataset.filteredOut !== 'true');
+    const pageCount = Math.max(1, Math.ceil(matching.length / state.pageSize));
+    state.page = Math.min(state.page, pageCount - 1);
+    const first = state.page * state.pageSize;
+    const pageRows = new Set(matching.slice(first, first + state.pageSize));
+    rows.forEach((row) => row.classList.toggle('d-none', !pageRows.has(row)));
+    if (!state.pager) return;
+    state.pager.querySelector('.table-page-info').textContent = matching.length
+      ? `Showing ${first + 1}–${Math.min(first + state.pageSize, matching.length)} of ${matching.length}`
+      : 'No matching records';
+    state.pager.querySelector('[data-table-page="-1"]').disabled = state.page === 0;
+    state.pager.querySelector('[data-table-page="1"]').disabled = state.page >= pageCount - 1;
+  }
   function applyFilters() {
-    const search = (content.querySelector('.table-search')?.value || '').trim().toLowerCase();
+    const search = (content.querySelector('.table-search')?.value || document.getElementById('globalSearch').value || '').trim().toLowerCase();
     const gender = content.querySelector('#customerGenderFilter')?.value || '';
     const statusIds = ['customerStatusFilter','loanStatusFilter','applicationStatusFilter','userStatusFilter'];
     const statusFilter = statusIds.map((id)=>content.querySelector(`#${id}`)?.value).find((v)=>v !== undefined) || '';
@@ -455,29 +529,32 @@
     const scheduleFilter = content.querySelector('#scheduleFilter')?.value || '';
     const paymentDate = content.querySelector('#paymentDateFilter')?.value || '';
     const overdueDays = Number(content.querySelector('#overdueDaysFilter')?.value || 0);
-    const rows = content.querySelectorAll('tbody tr[data-search], tbody tr[data-days]');
     const now = new Date(`${MF.todayISO()}T12:00:00`);
-    rows.forEach((row)=>{
-      let show = true;
-      if (search && !(row.dataset.search || '').toLowerCase().includes(search)) show = false;
-      if (gender && row.dataset.gender !== gender) show = false;
-      if (statusFilter && row.dataset.status !== statusFilter) show = false;
-      if (roleFilter && row.dataset.role !== roleFilter) show = false;
-      if (branchFilter && row.dataset.branch !== branchFilter) show = false;
-      if (paymentDate && row.dataset.date !== paymentDate) show = false;
-      if (overdueDays && Number(row.dataset.days || 0) < overdueDays) show = false;
-      if (scheduleFilter) {
+    content.querySelectorAll('.table').forEach((table) => {
+      const rows = [...table.querySelectorAll('tbody tr')].filter((row) => !row.querySelector('.table-empty'));
+      rows.forEach((row) => {
         const date = row.dataset.date;
         const due = date ? new Date(`${date}T12:00:00`) : null;
+        const searchableText = (row.dataset.search || row.textContent || '').toLowerCase();
+        let show = !search || searchableText.includes(search);
+        if (gender && row.dataset.gender !== gender) show = false;
+        if (statusFilter && row.dataset.status !== statusFilter) show = false;
+        if (roleFilter && row.dataset.role !== roleFilter) show = false;
+        if (branchFilter && row.dataset.branch !== branchFilter) show = false;
+        if (paymentDate && row.dataset.date !== paymentDate) show = false;
+        if (overdueDays && Number(row.dataset.days || 0) < overdueDays) show = false;
         if (scheduleFilter === 'overdue' && row.dataset.status !== 'Overdue') show = false;
         if (scheduleFilter === 'completed' && row.dataset.status !== 'Paid') show = false;
         if (scheduleFilter === 'today' && (!due || date !== MF.todayISO())) show = false;
-        if (scheduleFilter === 'week' && (!due || due < now || due > new Date(now.getTime()+7*86400000))) show = false;
-        if (scheduleFilter === 'month' && (!date || date.slice(0,7) !== MF.todayISO().slice(0,7))) show = false;
-      }
-      row.classList.toggle('d-none', !show);
+        if (scheduleFilter === 'week' && (!due || due < now || due > new Date(now.getTime() + 7 * 86400000))) show = false;
+        if (scheduleFilter === 'month' && (!date || date.slice(0, 7) !== MF.todayISO().slice(0, 7))) show = false;
+        row.dataset.filteredOut = String(!show);
+      });
+      const state = tableStates.get(table);
+      if (state) state.page = 0;
+      renderTablePage(table);
     });
-    const visible = [...rows].filter((r)=>!r.classList.contains('d-none')).length;
+    const visible = content.querySelectorAll('tbody tr[data-filtered-out="false"]').length;
     const meta = content.querySelector('.pagination-meta');
     if (meta && (search || gender || statusFilter || scheduleFilter || paymentDate || overdueDays)) meta.textContent = `${visible} matching records`;
   }
@@ -560,7 +637,7 @@
       case 'add-customer': customerForm(); break;
       case 'edit-customer': customerForm(id); break;
       case 'view-customer': location.hash=`#customer-details/${id}`; break;
-      case 'delete-customer': confirmModal('Archive customer','This will mark the customer as inactive. Their loan and payment history will remain available for audit in the demo.','confirm-archive-customer',id,true); break;
+      case 'delete-customer': confirmModal('Archive customer','This will mark the customer as inactive. Their loan and payment history will remain available for audit.','confirm-archive-customer',id,true); break;
       case 'confirm-archive-customer': runAction(() => archiveCustomer(id)); break;
       case 'new-application': applicationForm(btn.dataset.customer||''); break;
       case 'loan-calculator': loanCalculatorModal(); break;
@@ -595,12 +672,15 @@
 
   document.addEventListener('submit',(event)=>{
     const form=event.target;
-    if(form.id==='entityForm'){event.preventDefault();if(!form.reportValidity())return;runAction(() => handleFormSubmit(form));}
-    if(form.id==='settingsForm'){event.preventDefault();if(!form.reportValidity())return;runAction(() => handleFormSubmit(form));}
+    if(form.id==='entityForm'){event.preventDefault();if(!form.reportValidity())return;runFormAction(form, () => handleFormSubmit(form));}
+    if(form.id==='settingsForm'){event.preventDefault();if(!form.reportValidity())return;runFormAction(form, () => handleFormSubmit(form));}
     if(form.id==='reportFilters'){event.preventDefault();renderReportPreview();}
   });
   document.addEventListener('input',(event)=>{
-    if(event.target.matches('.table-search')) applyFilters();
+    if(event.target.matches('.table-search')) {
+      document.getElementById('globalSearch').value = event.target.value;
+      applyFilters();
+    }
     if(event.target.closest('#entityForm[data-form="application"]')) updateApplicationEstimate();
     if(event.target.closest('#calculatorForm')) updateLoanCalculator();
     if(event.target.closest('#entityForm[data-form="payment"]')) {
@@ -621,11 +701,61 @@
   document.addEventListener('click',(event)=>{
     const link=event.target.closest('a[href^="#"]');if(link&&link.closest('.side-nav'))closeMobileSidebar();
   });
-  function closeMobileSidebar(){document.getElementById('sidebar').classList.remove('mobile-open');document.getElementById('sidebarBackdrop').classList.remove('show');}
+  document.addEventListener('click',(event)=>{
+    const header = event.target.closest('th[data-sort-index]');
+    if (header) {
+      const table = header.closest('table');
+      const state = tableStates.get(table);
+      if (!state) return;
+      const index = Number(header.dataset.sortIndex);
+      state.sortDirection = state.sortIndex === index ? -state.sortDirection : 1;
+      state.sortIndex = index;
+      table.querySelectorAll('th[data-sort-index]').forEach((item) => {
+        item.setAttribute('aria-sort', item === header ? (state.sortDirection === 1 ? 'ascending' : 'descending') : 'none');
+      });
+      const body = table.tBodies[0];
+      [...body.rows].sort((a, b) => {
+        const left = a.cells[index]?.textContent.trim() || '';
+        const right = b.cells[index]?.textContent.trim() || '';
+        const leftDate = Date.parse(left);
+        const rightDate = Date.parse(right);
+        const bothDates = /[a-z]/i.test(left) && /[a-z]/i.test(right) && Number.isFinite(leftDate) && Number.isFinite(rightDate);
+        const leftNumber = Number(left.replace(/[^\d.-]/g, ''));
+        const rightNumber = Number(right.replace(/[^\d.-]/g, ''));
+        const bothNumeric = left && right && Number.isFinite(leftNumber) && Number.isFinite(rightNumber);
+        const comparison = bothDates
+          ? leftDate - rightDate
+          : bothNumeric
+          ? leftNumber - rightNumber
+          : left.localeCompare(right, undefined, { numeric: true, sensitivity: 'base' });
+        return comparison * state.sortDirection;
+      }).forEach((row) => body.appendChild(row));
+      state.page = 0;
+      renderTablePage(table);
+      return;
+    }
+    const pageButton = event.target.closest('[data-table-page]');
+    if (pageButton) {
+      const table = pageButton.closest('.table-pagination')?.previousElementSibling?.querySelector('table');
+      const state = table && tableStates.get(table);
+      if (!state) return;
+      const matchingCount = [...table.tBodies[0].rows].filter((row) => row.dataset.filteredOut !== 'true' && !row.querySelector('.table-empty')).length;
+      state.page = Math.max(0, Math.min(Math.ceil(matchingCount / state.pageSize) - 1, state.page + Number(pageButton.dataset.tablePage)));
+      renderTablePage(table);
+    }
+  });
+  document.addEventListener('keydown',(event)=>{
+    const header = event.target.closest?.('th[data-sort-index]');
+    if (header && (event.key === 'Enter' || event.key === ' ')) {
+      event.preventDefault();
+      header.click();
+    }
+  });
+  function closeMobileSidebar(){document.getElementById('sidebar').classList.remove('mobile-open');document.getElementById('sidebarBackdrop').classList.remove('show');document.getElementById('mobileMenuToggle').setAttribute('aria-expanded','false');}
   document.getElementById('sidebarCollapse').addEventListener('click',()=>document.getElementById('appRoot').classList.toggle('sidebar-collapsed'));
-  document.getElementById('mobileMenuToggle').addEventListener('click',()=>{document.getElementById('sidebar').classList.add('mobile-open');document.getElementById('sidebarBackdrop').classList.add('show');});
+  document.getElementById('mobileMenuToggle').addEventListener('click',()=>{document.getElementById('sidebar').classList.add('mobile-open');document.getElementById('sidebarBackdrop').classList.add('show');document.getElementById('mobileMenuToggle').setAttribute('aria-expanded','true');});
   document.getElementById('sidebarBackdrop').addEventListener('click',closeMobileSidebar);
-  document.getElementById('globalSearch').addEventListener('input',(event)=>{const input=content.querySelector('.table-search');if(input){input.value=event.target.value;applyFilters();}else if(event.target.value){showToast('Search current page','Open a data table page to filter records with global search.','warning');event.target.value='';}});
+  document.getElementById('globalSearch').addEventListener('input',(event)=>{const input=content.querySelector('.table-search');if(input)input.value=event.target.value;applyFilters();});
   document.addEventListener('keydown',(event)=>{if((event.metaKey||event.ctrlKey)&&event.key.toLowerCase()==='k'){event.preventDefault();document.getElementById('globalSearch').focus();}if(event.key==='Escape')closeMobileSidebar();});
   window.addEventListener('hashchange',()=>{closeMobileSidebar();render();});
   window.addEventListener('mf:data-updated',()=>{syncShell(MF.getSession()||{});renderNotifications();});
@@ -638,6 +768,7 @@
     }
   }).catch((error) => {
     MF.clearSession();
+    content.setAttribute('aria-busy', 'false');
     if (error.status === 401) {
       location.replace('login.html');
       return;

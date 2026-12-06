@@ -7,6 +7,15 @@
     'Finance Staff': ['dashboard', 'loans', 'disbursements', 'schedule', 'payments', 'overdue', 'reports'],
     'Branch Manager': ['dashboard', 'customers', 'loans', 'applications', 'schedule', 'overdue', 'reports']
   };
+  const ROLE_ACTIONS = {
+    manageCustomers: ['Admin', 'Loan Officer'],
+    createApplication: ['Admin', 'Loan Officer'],
+    recordPayment: ['Admin', 'Finance Staff'],
+    recordDisbursement: ['Admin', 'Finance Staff'],
+    reviewApplication: ['Admin', 'Branch Manager'],
+    addFollowUp: ['Admin', 'Loan Officer', 'Branch Manager'],
+    manageUsers: ['Admin']
+  };
 
   const clone = (value) => JSON.parse(JSON.stringify(value));
   function loadData() {
@@ -45,9 +54,10 @@
   }
   function clearSession() { sessionStorage.removeItem(SESSION_KEY); localStorage.removeItem(SESSION_KEY); }
   function can(page, user = getSession()) { return !!user && (ROLE_PAGES[user.role] || []).includes(page); }
-  function canApprove(user = getSession()) { return !!user && ['Admin', 'Branch Manager'].includes(user.role); }
-  function canRecordFinance(user = getSession()) { return !!user && ['Admin', 'Finance Staff'].includes(user.role); }
-  function canManageUsers(user = getSession()) { return !!user && user.role === 'Admin'; }
+  function canPerform(action, user = getSession()) { return !!user && (ROLE_ACTIONS[action] || []).includes(user.role); }
+  function canApprove(user = getSession()) { return canPerform('reviewApplication', user); }
+  function canRecordFinance(user = getSession()) { return canPerform('recordPayment', user); }
+  function canManageUsers(user = getSession()) { return canPerform('manageUsers', user); }
   function id(prefix, collection) {
     const numbers = collection.map((item) => Number(String(item.id).split('-').pop().replace(/\D/g, '')) || 0);
     return `${prefix}-${String(Math.max(0, ...numbers) + 1).padStart(4, '0')}`;
@@ -124,8 +134,9 @@
   }
 
   window.MF = {
-    STORAGE_KEY, ROLE_PAGES, getData, setData, replaceData, saveData, resetData,
+    STORAGE_KEY, ROLE_PAGES, ROLE_ACTIONS, getData, setData, replaceData, saveData, resetData,
     getSession, setSession, clearSession, can, canApprove, canRecordFinance, canManageUsers,
+    canPerform,
     id, money, date, todayISO, customer, loan, customerLoans, loanSchedules, loanPayments,
     calcLoan, scheduleForLoan, refreshLoanBalance, refreshScheduleStatuses
   };

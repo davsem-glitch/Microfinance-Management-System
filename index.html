@@ -13,6 +13,7 @@
   <link href="assets/css/style.css" rel="stylesheet">
   <link href="assets/css/dashboard.css" rel="stylesheet">
   <link href="assets/css/responsive.css" rel="stylesheet">
+  <link href="assets/css/premium.css" rel="stylesheet">
 </head>
 <body class="app-body">
   <div id="appRoot" class="app-root">
@@ -20,21 +21,20 @@
       <div class="brand-wrap">
         <a class="brand" href="#dashboard" aria-label="Mekong Microfinance home">
           <span class="brand-mark"><i class="bi bi-water"></i></span>
-          <span class="brand-copy"><strong>Mekong</strong><small>MICROFINANCE</small></span>
+          <span class="brand-copy"><strong id="brandName">Mekong Microfinance</strong><small>FINANCIAL SERVICES</small></span>
         </a>
-        <button class="icon-btn sidebar-collapse d-none d-lg-inline-flex" id="sidebarCollapse" aria-label="Collapse sidebar"><i class="bi bi-layout-sidebar-inset"></i></button>
+        <button class="icon-btn sidebar-collapse d-none d-lg-inline-flex" id="sidebarCollapse" aria-label="Collapse sidebar" title="Collapse sidebar"><i class="bi bi-layout-sidebar-inset"></i></button>
       </div>
       <div class="branch-switcher">
         <span class="branch-icon"><i class="bi bi-building"></i></span>
-        <span class="branch-text"><strong>Phnom Penh Branch</strong><small>Operations workspace</small></span>
-        <i class="bi bi-chevron-down ms-auto"></i>
+        <span class="branch-text"><strong id="currentBranchName">Loading branch…</strong><small>Operations workspace</small></span>
       </div>
       <nav class="side-nav" aria-label="Main navigation">
         <div class="nav-section-label">WORKSPACE</div>
         <a class="side-link" href="#dashboard" data-page="dashboard"><i class="bi bi-grid-1x2"></i><span>Dashboard</span></a>
-        <a class="side-link" href="#customers" data-page="customers"><i class="bi bi-people"></i><span>Customers</span><span class="nav-count" id="customerNavCount">09</span></a>
+        <a class="side-link" href="#customers" data-page="customers"><i class="bi bi-people"></i><span>Customers</span><span class="nav-count" id="customerNavCount">0</span></a>
         <a class="side-link" href="#loans" data-page="loans"><i class="bi bi-wallet2"></i><span>Loan management</span></a>
-        <a class="side-link" href="#applications" data-page="applications"><i class="bi bi-file-earmark-text"></i><span>Loan applications</span><span class="nav-dot"></span></a>
+        <a class="side-link" href="#applications" data-page="applications"><i class="bi bi-file-earmark-text"></i><span>Loan applications</span><span class="nav-count d-none" id="applicationNavCount">0</span></a>
         <a class="side-link" href="#disbursements" data-page="disbursements"><i class="bi bi-cash-stack"></i><span>Disbursements</span></a>
         <a class="side-link" href="#schedule" data-page="schedule"><i class="bi bi-calendar2-week"></i><span>Repayment schedule</span></a>
         <a class="side-link" href="#payments" data-page="payments"><i class="bi bi-arrow-left-right"></i><span>Payments</span></a>
@@ -54,11 +54,11 @@
     <div class="main-shell">
       <header class="topbar">
         <div class="topbar-left">
-          <button class="icon-btn mobile-menu-btn d-lg-none" id="mobileMenuToggle" aria-label="Open navigation"><i class="bi bi-list"></i></button>
+          <button class="icon-btn mobile-menu-btn d-lg-none" id="mobileMenuToggle" aria-label="Open navigation" aria-controls="sidebar" aria-expanded="false"><i class="bi bi-list"></i></button>
           <div class="page-heading"><div class="breadcrumb-line">Workspace <i class="bi bi-chevron-right"></i> <span id="breadcrumbPage">Dashboard</span></div><h1 id="pageTitle">Good morning, Sopheak <span class="wave">✦</span></h1></div>
         </div>
         <div class="topbar-actions">
-          <div class="global-search d-none d-md-flex"><i class="bi bi-search"></i><input id="globalSearch" type="search" placeholder="Search anything..." aria-label="Search current page"><kbd>⌘ K</kbd></div>
+          <div class="global-search d-none d-md-flex" id="globalSearchWrap"><i class="bi bi-search"></i><input id="globalSearch" type="search" placeholder="Search this page..." aria-label="Search current page"><kbd>Ctrl K</kbd></div>
           <div class="dropdown">
             <button class="icon-btn notification-btn" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Notifications"><i class="bi bi-bell"></i><span class="notification-ping"></span></button>
             <div class="dropdown-menu dropdown-menu-end notification-menu"><div class="dropdown-head"><strong>Notifications</strong><span class="soft-pill">Recent</span></div><div id="notificationList"></div></div>
@@ -67,16 +67,18 @@
             <button class="profile-trigger" data-bs-toggle="dropdown" aria-expanded="false">
               <span class="avatar avatar-teal" id="topAvatar">SM</span><span class="profile-meta"><strong id="topUserName">Sopheak Mey</strong><small id="topUserRole">Administrator</small></span><i class="bi bi-chevron-down profile-chevron"></i>
             </button>
-            <div class="dropdown-menu dropdown-menu-end profile-menu"><div class="profile-menu-head"><span class="avatar avatar-teal" id="menuAvatar">SM</span><div><strong id="menuUserName">Sopheak Mey</strong><small id="menuUserEmail">admin@mekong.demo</small></div></div><a class="dropdown-item" href="#settings"><i class="bi bi-person-circle"></i> My profile & settings</a><button class="dropdown-item text-danger" data-action="logout"><i class="bi bi-box-arrow-right"></i> Sign out</button></div>
+            <div class="dropdown-menu dropdown-menu-end profile-menu"><div class="profile-menu-head"><span class="avatar avatar-teal" id="menuAvatar">SM</span><div><strong id="menuUserName">Sopheak Mey</strong><small id="menuUserEmail">admin@mekong.demo</small></div></div><a class="dropdown-item" href="#settings" id="profileSettingsLink"><i class="bi bi-person-circle"></i> My profile & settings</a><button class="dropdown-item text-danger" data-action="logout"><i class="bi bi-box-arrow-right"></i> Sign out</button></div>
           </div>
         </div>
       </header>
-      <main class="content-area" id="pageContent" tabindex="-1"></main>
-      <footer class="app-footer"><span>© <span id="footerYear"></span> Mekong Microfinance</span><span>Secure operations <i class="bi bi-shield-check"></i> <span class="footer-sep">·</span> Demo data only</span></footer>
+      <main class="content-area" id="pageContent" tabindex="-1" aria-live="polite" aria-busy="true">
+        <section class="panel app-loading" role="status"><span class="spinner-border spinner-border-sm" aria-hidden="true"></span><span>Loading your workspace…</span></section>
+      </main>
+      <footer class="app-footer"><span>© <span id="footerYear"></span> <span id="footerInstitution">Microfinance</span></span><span>Secure operations <i class="bi bi-shield-check"></i> <span class="footer-sep">·</span> Connected workspace</span></footer>
     </div>
   </div>
 
-  <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+  <div class="sidebar-backdrop" id="sidebarBackdrop" aria-hidden="true"></div>
   <div class="toast-container position-fixed top-0 end-0 p-3" id="toastContainer" aria-live="polite" aria-atomic="true"></div>
   <div class="modal fade" id="appModal" tabindex="-1" aria-hidden="true"><div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable"><div class="modal-content"><div class="modal-header"><div><div class="modal-eyebrow">MEKONG MICROFINANCE</div><h5 class="modal-title" id="appModalTitle">Modal title</h5></div><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div><div class="modal-body" id="appModalBody"></div><div class="modal-footer" id="appModalFooter"></div></div></div></div>
 

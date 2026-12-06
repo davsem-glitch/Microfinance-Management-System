@@ -10,6 +10,18 @@
   const subtitle = document.getElementById('loginSubtitle');
   document.getElementById('loginYear').textContent = new Date().getFullYear();
 
+  function setButtonLoading(button, loading, message = 'Please wait…') {
+    if (loading) {
+      button.dataset.originalContent = button.innerHTML;
+      button.disabled = true;
+      button.innerHTML = `<span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>${message}`;
+      return;
+    }
+    button.disabled = false;
+    button.innerHTML = button.dataset.originalContent || button.innerHTML;
+    delete button.dataset.originalContent;
+  }
+
   function setAuthMode(mode) {
     const isLogin = mode === 'login';
     form.classList.toggle('d-none', !isLogin);
@@ -59,7 +71,7 @@
     recoveryMessage.classList.remove('text-success');
     if (!recoveryForm.checkValidity()) return;
     const submit = recoveryForm.querySelector('[type="submit"]');
-    submit.disabled = true;
+    setButtonLoading(submit, true, 'Sending…');
     window.MFAPI.request('/auth/forgot-password', {
       method: 'POST',
       body: JSON.stringify({ email: document.getElementById('recoveryEmail').value.trim() })
@@ -69,7 +81,7 @@
     }).catch((requestError) => {
       recoveryMessage.textContent = requestError.message;
     }).finally(() => {
-      submit.disabled = false;
+      setButtonLoading(submit, false);
     });
   });
 
@@ -86,7 +98,7 @@
       return;
     }
     const submit = resetForm.querySelector('[type="submit"]');
-    submit.disabled = true;
+    setButtonLoading(submit, true, 'Updating…');
     window.MFAPI.request('/auth/reset-password', {
       method: 'POST',
       body: JSON.stringify({ token: resetToken, newPassword })
@@ -98,7 +110,7 @@
     }).catch((requestError) => {
       recoveryMessage.textContent = requestError.message;
     }).finally(() => {
-      submit.disabled = false;
+      setButtonLoading(submit, false);
     });
   });
 
@@ -118,7 +130,7 @@
     error.textContent = '';
     if (!form.checkValidity()) return;
     const submit = form.querySelector('[type="submit"]');
-    submit.disabled = true;
+    setButtonLoading(submit, true, 'Signing in…');
     window.MFAPI.login(email.value.trim(), password.value).then((user) => {
       window.MF.setSession(user, false);
       window.location.href = 'index.html#dashboard';
@@ -128,7 +140,7 @@
         : loginError instanceof TypeError
           ? `Cannot reach ${window.MFAPI.API_BASE}. Start MongoDB and the backend API, then retry.`
           : loginError.message;
-      submit.disabled = false;
+      setButtonLoading(submit, false);
     });
   });
 })();

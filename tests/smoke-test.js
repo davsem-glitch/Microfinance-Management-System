@@ -64,10 +64,19 @@ for (const [name, render] of views) {
   const html = render();
   assert(typeof html === 'string' && html.length > 500, `${name} view renders markup`);
 }
+const dashboard = V.renderDashboard();
+assert(/Total disbursed/.test(dashboard), 'dashboard reports recorded disbursements');
+assert(/Collected this month/.test(dashboard), 'dashboard distinguishes monthly collections from revenue');
 
 MF.setSession(data.users.find((user) => user.role === 'Finance Staff'), false);
 const financeLoans = V.renderLoans();
 const financeDashboard = V.renderDashboard();
+const financeOverdue = V.renderOverdue();
+assert(MF.canRecordFinance(), 'Finance Staff can record payments and disbursements');
+assert(!MF.canPerform('addFollowUp'), 'Finance Staff cannot add collection follow-ups');
+assert(!/data-action="add-followup|view-customer"/.test(financeOverdue), 'Finance Staff does not see unavailable overdue actions');
+assert(/data-action="record-payment"/.test(V.renderPayments()), 'Finance Staff can open payment recording');
+assert(/data-action="record-payment"/.test(financeDashboard), 'Finance Staff sees the payment shortcut');
 assert(!/data-search="LN-2004/.test(financeLoans), 'Finance Staff does not see pending loan requests in the loan list');
 assert(!/data-action="new-application"/.test(financeLoans), 'Finance Staff cannot start a loan application from the loan list');
 assert(/href="#payments"/.test(financeDashboard), 'Finance Staff has payment navigation from the dashboard');
@@ -79,7 +88,15 @@ assert(!/data-action="record-payment"/.test(officerDashboard), 'Loan Officer doe
 assert(!/href="#payments"/.test(officerDashboard), 'Loan Officer dashboard does not link to payment management');
 
 MF.setSession(data.users.find((user) => user.role === 'Branch Manager'), false);
-assert(/data-action="review-application"/.test(V.renderApplications()), 'Branch Manager sees application review controls');
+assert(MF.canApprove(), 'Branch Manager can review loan applications');
+assert(!MF.canRecordFinance(), 'Branch Manager cannot record payments or disbursements');
+const managerApplications = V.renderApplications();
+const managerCustomers = V.renderCustomers();
+const managerOverdue = V.renderOverdue();
+assert(/data-action="review-application"/.test(managerApplications), 'Branch Manager sees application review controls');
+assert(!/data-action="new-application"/.test(managerApplications), 'Branch Manager cannot see loan-creation controls');
+assert(!/data-action="add-customer|edit-customer|delete-customer"/.test(managerCustomers), 'Branch Manager can view, but not change, customer profiles');
+assert(MF.canPerform('addFollowUp') && /data-action="add-followup"/.test(managerOverdue), 'Branch Manager can add permitted collection follow-ups');
 
 // Approved loan -> disbursement schedule -> partial repayment -> completed balance.
 const testLoan = {
@@ -111,7 +128,8 @@ function apiBase(hostname, origin, override) {
   vm.runInNewContext(apiSource, { window: apiWindow });
   return apiWindow.MFAPI.API_BASE;
 }
-assert(apiBase('localhost', 'http://localhost:5501') === 'http://localhost:3000/api', 'local frontend routes API requests to the development backend');
+assert(apiBase('localhost', 'http://localhost:5501') === 'http://localhost:3000/api', 'localhost frontend and API share a host for CSRF cookies');
+assert(apiBase('127.0.0.1', 'http://127.0.0.1:5501') === 'http://127.0.0.1:3000/api', '127.0.0.1 frontend and API share a host for CSRF cookies');
 assert(apiBase('app.example.com', 'https://app.example.com') === 'https://app.example.com/api', 'deployed frontend routes API requests through its same origin');
 assert(apiBase('app.example.com', 'https://app.example.com', 'https://api.example.com/api') === 'https://api.example.com/api', 'explicit API base override is respected');
 
