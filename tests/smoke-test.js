@@ -42,6 +42,11 @@ assert(data.customers.length >= 8, 'seed customers are loaded');
 assert(data.loans.length >= 8, 'seed loans are loaded');
 assert(data.schedules.length > 0, 'repayment schedules are seeded');
 assert(data.payments.length > 0, 'payment history is seeded');
+assert(MF.formatUSDate('2026-12-07') === '12/07/2026', 'ISO date displays in MM/DD/YYYY format');
+assert(MF.parseUSDate('12/07/2026') === '2026-12-07', 'US date converts to the API ISO format');
+assert(MF.parseUSDate('02/29/2024') === '2024-02-29', 'valid leap-day date converts correctly');
+assert(MF.parseUSDate('02/29/2025') === '', 'invalid leap-day date is rejected');
+assert(MF.parseUSDate('13/07/2026') === '', 'out-of-range US date is rejected');
 
 MF.setSession(data.users[0], false);
 const views = [

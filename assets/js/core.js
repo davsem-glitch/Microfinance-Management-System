@@ -72,6 +72,22 @@
     return Number.isNaN(d.getTime()) ? value : new Intl.DateTimeFormat('en-US', { day: '2-digit', month: 'short', year: 'numeric', ...options }).format(d);
   }
   function todayISO() { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
+  function formatUSDate(value) {
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value || ''));
+    return match ? `${match[2]}/${match[3]}/${match[1]}` : '';
+  }
+  function parseUSDate(value) {
+    const match = /^(0[1-9]|1[0-2])\/(0[1-9]|[12]\d|3[01])\/(\d{4})$/.exec(String(value || '').trim());
+    if (!match) return '';
+    const [, month, day, year] = match;
+    const yearNumber = Number(year);
+    const monthNumber = Number(month);
+    const dayNumber = Number(day);
+    const leapYear = yearNumber % 4 === 0 && (yearNumber % 100 !== 0 || yearNumber % 400 === 0);
+    const daysInMonth = [31, leapYear ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][monthNumber - 1];
+    if (yearNumber === 0 || dayNumber > daysInMonth) return '';
+    return `${year}-${month}-${day}`;
+  }
   function customer(customerId) { return data.customers.find((item) => item.id === customerId); }
   function loan(loanId) { return data.loans.find((item) => item.id === loanId); }
   function customerLoans(customerId) { return data.loans.filter((item) => item.customerId === customerId); }
@@ -137,7 +153,7 @@
     STORAGE_KEY, ROLE_PAGES, ROLE_ACTIONS, getData, setData, replaceData, saveData, resetData,
     getSession, setSession, clearSession, can, canApprove, canRecordFinance, canManageUsers,
     canPerform,
-    id, money, date, todayISO, customer, loan, customerLoans, loanSchedules, loanPayments,
+    id, money, date, todayISO, formatUSDate, parseUSDate, customer, loan, customerLoans, loanSchedules, loanPayments,
     calcLoan, scheduleForLoan, refreshLoanBalance, refreshScheduleStatuses
   };
 })();

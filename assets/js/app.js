@@ -210,7 +210,13 @@
     if (id && !approved.some((l)=>l.id===id)) { showToast('Not eligible', 'Only approved loans can be disbursed.', 'warning'); return; }
     if (!approved.length) { showToast('No approved loans', 'Approve a loan application before recording a disbursement.', 'warning'); return; }
     const opts = approved.map((l)=>({value:l.id,label:`${l.id} · ${MF.customer(l.customerId)?.name || ''} · ${MF.money(l.amount)}`}));
-    openModal('Record loan disbursement', `<form id="entityForm" data-form="disbursement"><div class="alert-soft mb-3"><i class="bi bi-shield-check"></i>Only applications with Approved status can be disbursed. A repayment schedule will be generated automatically.</div>${selectField('Approved loan','loanId',opts,id || opts[0].value)}<div class="row g-3"><div class="col-md-6">${field('Disbursement date','date',MF.todayISO(),'date')}</div><div class="col-md-6">${selectField('Disbursement method','method',['Cash','Bank Transfer','Mobile Money'].map(x=>({value:x,label:x})),'Bank Transfer')}</div><div class="col-12">${field('Transaction reference','reference',`TRX-${Date.now().toString().slice(-7)}`)}</div></div><div id="disbursementPreview" class="p-3 rounded-3" style="background:#f7fafb;font-size:10px"></div></form>`, modalFooter('Confirm disbursement'));
+    openModal('Record loan disbursement', `<form id="entityForm" data-form="disbursement"><div class="alert-soft mb-3"><i class="bi bi-shield-check"></i>Only applications with Approved status can be disbursed. A repayment schedule will be generated automatically.</div>${selectField('Approved loan','loanId',opts,id || opts[0].value)}<div class="row g-3"><div class="col-md-6">${field('Disbursement date','date',MF.formatUSDate(MF.todayISO()),'text',true,'Enter as MM/DD/YYYY.')}</div><div class="col-md-6">${selectField('Disbursement method','method',['Cash','Bank Transfer','Mobile Money'].map(x=>({value:x,label:x})),'Bank Transfer')}</div><div class="col-12">${field('Transaction reference','reference',`TRX-${Date.now().toString().slice(-7)}`)}</div></div><div id="disbursementPreview" class="p-3 rounded-3" style="background:#f7fafb;font-size:10px"></div></form>`, modalFooter('Confirm disbursement'));
+    const dateInput = document.querySelector('#entityForm[data-form="disbursement"] input[name="date"]');
+    dateInput.placeholder = 'MM/DD/YYYY';
+    dateInput.inputMode = 'numeric';
+    dateInput.maxLength = 10;
+    dateInput.pattern = '(0[1-9]|1[0-2])/(0[1-9]|[12][0-9]|3[01])/[0-9]{4}';
+    dateInput.title = 'Enter a valid date in MM/DD/YYYY format.';
     updateDisbursementPreview();
   }
   function updateDisbursementPreview() {
@@ -335,8 +341,10 @@
     if (type === 'disbursement') {
       const l = MF.loan(values.loanId);
       if (!l || l.status !== 'Approved') { showToast('Disbursement blocked', 'The selected loan is no longer eligible for disbursement.', 'danger'); return; }
+      const disbursementDate = MF.parseUSDate(values.date);
+      if (!disbursementDate) { showToast('Invalid disbursement date', 'Enter a valid date in MM/DD/YYYY format.', 'warning'); return; }
       await MFAPI.request('/disbursements', { method: 'POST', body: JSON.stringify({
-        loanId: l.id, amount: l.amount, disbursementDate: values.date,
+        loanId: l.id, amount: l.amount, disbursementDate,
         disbursementMethod: methods[values.method] || 'other',
         transactionReference: values.reference
       }) });
